@@ -1,9 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 /* ───────────── types ───────────── */
-type Phase = "world" | "catch-pika" | "world2" | "catch-diddy" | "ending";
+type Phase = "world" | "catch-pika" | "world2" | "catch-diddy" | "world3" | "catch-charizard" | "world-final";
 type PikaResult = "idle" | "blast" | "headshot" | "flash" | "fled";
 type DiddyResult = "idle" | "dodge" | "swap" | "hit" | "nuke" | "done";
+type CharResult = "idle" | "signed" | "caught" | "wiggling" | "done";
+
+type CaughtMon = {
+  id: string;
+  name: string;
+  emoji: string;
+  type: string;
+  atk: number;
+  def: number;
+  spd: number;
+  color: string;
+};
 
 const bushZone = { x: 900, y: 420, w: 190, h: 150 };
 const mapSize = { w: 1600, h: 1100 };
@@ -29,9 +41,13 @@ function Trainer() {
 function WorldScreen({
   encounterNum,
   onEncounter,
+  caughtPokemon,
+  onOpenPokedex,
 }: {
-  encounterNum: 1 | 2;
-  onEncounter: () => void;
+  encounterNum: 1 | 2 | 3 | 4;
+  onEncounter?: () => void;
+  caughtPokemon?: CaughtMon[];
+  onOpenPokedex?: () => void;
 }) {
   const [pos, setPos] = useState({ x: 360, y: 760 });
   const [found, setFound] = useState(false);
@@ -59,9 +75,12 @@ function WorldScreen({
     [],
   );
 
-  /* grass-timer for encounter 2 */
+  const isTimedEncounter = encounterNum === 2 || encounterNum === 3;
+  const isFinalRoam = encounterNum === 4;
+
+  /* grass-timer for encounters 2 & 3 */
   useEffect(() => {
-    if (encounterNum !== 2 || found) return;
+    if (!isTimedEncounter || found) return;
     lastTickRef.current = performance.now();
     function tick(now: number) {
       const dt = now - lastTickRef.current;
@@ -71,7 +90,7 @@ function WorldScreen({
         setGrassTimer(Math.floor(grassTimeRef.current / 1000));
         if (grassTimeRef.current >= 20000) {
           setFound(true);
-          window.setTimeout(onEncounter, 850);
+          if (onEncounter) window.setTimeout(onEncounter, 850);
           return;
         }
       }
@@ -79,7 +98,7 @@ function WorldScreen({
     }
     rafRef.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafRef.current);
-  }, [encounterNum, found, onEncounter]);
+  }, [isTimedEncounter, found, onEncounter]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -99,7 +118,7 @@ function WorldScreen({
         inGrassRef.current = inside;
         if (encounterNum === 1 && inside) {
           setFound(true);
-          window.setTimeout(onEncounter, 850);
+          if (onEncounter) window.setTimeout(onEncounter, 850);
         }
         return n;
       });
@@ -108,12 +127,23 @@ function WorldScreen({
     return () => window.removeEventListener("keydown", onKey);
   }, [found, onEncounter, encounterNum]);
 
+  const encounterName =
+    encounterNum === 1 ? "Wild Pikachu appeared!"
+    : encounterNum === 2 ? "Wild P. Diddy-mon appeared!"
+    : encounterNum === 3 ? "Wild Charizard appeared!"
+    : "";
+
+  const routeLabel =
+    encounterNum === 1 ? "Route 404"
+    : encounterNum === 2 ? "Route 404 – Round 2"
+    : encounterNum === 3 ? "Route 404 – Round 3"
+    : "Route 404 – Free Roam";
+
   const hint =
-    encounterNum === 1
-      ? "Walk into the dark grass patch to trigger your first encounter."
-      : found
-        ? "Something stirs in the grass..."
-        : `Stay in the grass to find the next pokemon... ${Math.min(grassTimer, 20)}s / 20s`;
+    isFinalRoam ? "You did it. Charizard is yours. Check your Pokedex →"
+    : encounterNum === 1 ? "Walk into the dark grass patch to trigger your first encounter."
+    : found ? "Something stirs in the grass..."
+    : `Stay in the grass to find the next pokemon... ${Math.min(grassTimer, 20)}s / 20s`;
 
   return (
     <main className="world-scene relative h-screen overflow-hidden bg-[#62b957] font-mono text-white">
@@ -128,18 +158,37 @@ function WorldScreen({
         {trees.map((t, i) => <div key={i} className="tree" style={{ left: t.x, top: t.y }} />)}
         {bushes.map((b, i) => <div key={i} className="bush" style={{ left: b.x, top: b.y }} />)}
         <div className="sign" style={{ left: 610, top: 610 }}>grass = trouble</div>
-        {encounterNum === 2 && (
+        {isTimedEncounter && (
           <div className="sign" style={{ left: 870, top: 380, background: "#f87171" }}>
             ⚠ stay 20s in grass
+          </div>
+        )}
+        {encounterNum === 3 && (
+          <div className="sign" style={{ left: 870, top: 760, background: "#fb923c" }}>
+            🔥 something fiery
           </div>
         )}
       </div>
       <Trainer />
       <div className="pointer-events-none absolute left-1/2 top-1/2 h-28 w-28 -translate-x-1/2 -translate-y-1/2 border-4 border-dashed border-white/35" />
+
+      {/* Pokedex button (top-right, only after Charizard caught) */}
+      {isFinalRoam && onOpenPokedex && (
+        <button
+          onClick={onOpenPokedex}
+          className="absolute right-6 top-6 z-40 flex items-center gap-2 border-4 border-white bg-red-600 px-5 py-3 font-mono text-base font-black uppercase tracking-wider text-white shadow-[6px_6px_0_#0f172a] transition hover:-translate-y-1 hover:bg-red-500 active:translate-y-1 active:shadow-[2px_2px_0_#0f172a]"
+        >
+          <span className="text-xl">📕</span> Pokedex
+          <span className="ml-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-yellow-300 px-1 text-xs font-black text-slate-900">
+            {caughtPokemon?.length ?? 0}
+          </span>
+        </button>
+      )}
+
       <div className="absolute left-6 top-6 max-w-sm border-4 border-white bg-slate-950/80 p-4 shadow-[6px_6px_0_#0f172a]">
-        <p className="text-lg font-bold">Route 404 {encounterNum === 2 ? "– Round 2" : ""}</p>
+        <p className="text-lg font-bold">{routeLabel}</p>
         <p className="mt-1 text-sm text-white/80">{hint}</p>
-        {encounterNum === 2 && !found && (
+        {isTimedEncounter && !found && (
           <div className="mt-2 h-3 w-full border-2 border-white bg-slate-800">
             <div
               className="h-full bg-green-400 transition-all"
@@ -148,9 +197,9 @@ function WorldScreen({
           </div>
         )}
       </div>
-      {found && (
+      {found && encounterName && (
         <div className="encounter-flash absolute inset-0 z-40 grid place-items-center bg-white text-3xl font-black text-slate-950 sm:text-4xl">
-          {encounterNum === 1 ? "Wild Pikachu appeared!" : "Wild P. Diddy-mon appeared!"}
+          {encounterName}
         </div>
       )}
     </main>
@@ -159,8 +208,14 @@ function WorldScreen({
 
 /* ═══════════════ PIKACHU ═══════════════ */
 function Pikachu({ result }: { result: PikaResult }) {
+  const classes = [
+    "pikachu",
+    result === "blast" ? "annoyed" : "",
+    result === "headshot" ? "catching smug" : "",
+    result === "fled" ? "gone" : "",
+  ].filter(Boolean).join(" ");
   return (
-    <div className={`pikachu ${result === "blast" ? "annoyed" : ""} ${result === "fled" ? "gone" : ""}`}>
+    <div className={classes}>
       <div className="pika-ear left" />
       <div className="pika-ear right" />
       <div className="pika-head">
@@ -172,7 +227,10 @@ function Pikachu({ result }: { result: PikaResult }) {
       </div>
       <div className="pika-body">
         <div className="pika-arm left" />
-        <div className="pika-arm right" />
+        <div className="pika-arm right catching-arm">
+          {/* held pokeball appears when pikachu catches */}
+          {result === "headshot" && <div className="held-ball"><span /></div>}
+        </div>
       </div>
       <div className="pika-tail" />
     </div>
@@ -268,6 +326,29 @@ function CatchPikachu({ onDone }: { onDone: () => void }) {
       <div className={`phoenix-flash ${result === "flash" || final ? "show" : ""}`}>
         <div className="flash-bird">FLASH</div>
       </div>
+
+      {/* mid-air explosion (throw 1) */}
+      {result === "blast" && (
+        <div className="midair-blast">
+          <div className="blast-core" />
+          <div className="blast-ring r1" />
+          <div className="blast-ring r2" />
+          <div className="blast-smoke" />
+          {Array.from({ length: 10 }).map((_, i) => (
+            <div key={i} className={`blast-spark s${i}`} />
+          ))}
+          <div className="blast-text">BOOM!</div>
+        </div>
+      )}
+
+      {/* screen impact when pikachu's return throw lands (throw 2) */}
+      {result === "headshot" && (
+        <div className="screen-impact">
+          <div className="impact-flash" />
+          <div className="impact-crack" />
+          <div className="impact-text">💥 OW!</div>
+        </div>
+      )}
 
       {/* pokeball */}
       <div className={`pokeball ${activeThrow ? `throw-${activeThrow}` : ""}`}><span /></div>
@@ -512,36 +593,302 @@ function CatchDiddy({ onDone }: { onDone: () => void }) {
   );
 }
 
-/* ═══════════════ ENDING ═══════════════ */
-function EndingScreen({ onRestart }: { onRestart: () => void }) {
+/* ═══════════════ CHARIZARD ═══════════════ */
+function Charizard({ result }: { result: CharResult }) {
   return (
-    <main className="ending-full min-h-screen overflow-hidden">
-      <div className="mx-auto flex min-h-screen w-full max-w-3xl flex-col items-center justify-center px-6 text-center">
-        <div className="border-6 border-white bg-slate-950 p-10 shadow-[12px_12px_0_#facc15]">
-          <p className="font-mono text-6xl">💀</p>
-          <h2 className="mt-4 font-mono text-3xl font-black text-white sm:text-5xl">GAME OVER</h2>
-          <p className="mt-4 font-mono text-lg text-yellow-200">0 pokemon caught. 0 respect gained.</p>
-          <p className="mt-2 font-mono text-sm text-white/60">Pikachu and P. Diddy-mon are both laughing at you rn.</p>
-          <button onClick={onRestart}
-            className="mt-8 border-4 border-white bg-red-600 px-6 py-3 font-mono text-lg font-bold uppercase tracking-widest text-white shadow-[6px_6px_0_#facc15] transition hover:-translate-y-1 hover:bg-red-500 active:translate-y-1 active:shadow-[2px_2px_0_#facc15]">
-            Try Again (it won't help)
-          </button>
+    <div className={`charizard ${result === "signed" ? "smug" : ""} ${result === "caught" || result === "wiggling" || result === "done" ? "gone" : ""}`}>
+      {/* wings */}
+      <div className="char-wing left" />
+      <div className="char-wing right" />
+      {/* head */}
+      <div className="char-head">
+        <div className="char-horn left" />
+        <div className="char-horn right" />
+        <div className="char-eye left" />
+        <div className="char-eye right" />
+        <div className="char-nostril left" />
+        <div className="char-nostril right" />
+        <div className={`char-mouth ${result === "signed" ? "smirk" : ""}`}>
+          <div className="char-fang left" />
+          <div className="char-fang right" />
         </div>
+        {/* signing pen on first throw */}
+        {result === "signed" && (
+          <div className="char-signing">
+            <div className="signed-ball">
+              <span className="ball-top" />
+              <span className="ball-mid" />
+              <span className="ball-bot" />
+              <span className="ball-center" />
+              <span className="ball-signature">~Z</span>
+            </div>
+            <div className="char-pen" />
+          </div>
+        )}
+      </div>
+      {/* body */}
+      <div className="char-body">
+        <div className="char-belly" />
+      </div>
+      {/* tail with flame */}
+      <div className="char-tail">
+        <div className="char-flame">
+          <div className="flame-inner" />
+        </div>
+      </div>
+      {/* arm reaching out (for catching ball) */}
+      <div className={`char-arm ${result === "signed" ? "reaching" : ""}`} />
+    </div>
+  );
+}
+
+/* ═══════════════ CHARIZARD CATCH ═══════════════ */
+function CatchCharizard({ onCaught }: { onCaught: () => void }) {
+  const [throws, setThrows] = useState(0);
+  const [result, setResult] = useState<CharResult>("idle");
+  const [activeThrow, setActiveThrow] = useState(0);
+  const [wiggleSec, setWiggleSec] = useState(0);
+
+  const busy = result !== "idle" && result !== "done";
+
+  function throwBall() {
+    if (busy) return;
+    const next = throws + 1;
+    setThrows(next);
+    setActiveThrow(next);
+    setResult(next === 1 ? "signed" : "caught");
+  }
+
+  /* sequence timers */
+  useEffect(() => {
+    if (result === "idle" || result === "done") return;
+
+    if (result === "signed") {
+      /* show pokeball flying back signed */
+      const t = window.setTimeout(() => { setResult("idle"); setActiveThrow(0); }, 3800);
+      return () => clearTimeout(t);
+    }
+
+    if (result === "caught") {
+      /* pokeball lands, charizard disappears, then wiggle */
+      const t1 = window.setTimeout(() => setResult("wiggling"), 1300);
+      return () => clearTimeout(t1);
+    }
+
+    if (result === "wiggling") {
+      /* count up to 3 seconds of wiggling */
+      let count = 0;
+      const interval = window.setInterval(() => {
+        count += 1;
+        setWiggleSec(count);
+        if (count >= 3) {
+          window.clearInterval(interval);
+          setResult("done");
+        }
+      }, 1000);
+      return () => clearInterval(interval);
+    }
+  }, [result]);
+
+  /* auto-advance after caught animation */
+  useEffect(() => {
+    if (result !== "done") return;
+    const t = window.setTimeout(onCaught, 2800);
+    return () => clearTimeout(t);
+  }, [result, onCaught]);
+
+  const caption =
+    result === "signed" ? '"Nice Try Chigga!" — Charizard signed your pokeball 🖊️'
+    : result === "caught" ? "*pokeball hits Charizard*..."
+    : result === "wiggling" ? `Pokeball wiggling... ${wiggleSec}/3 🔴`
+    : result === "done" ? '"Gotcha! noob." 🎉'
+    : throws === 0 ? "Try to catch the legendary Charizard!"
+    : "Throw again!";
+
+  return (
+    <main className="catch-scene relative h-screen overflow-hidden bg-gradient-to-b from-orange-300 via-rose-300 to-amber-200 font-mono text-slate-950">
+      <div className="absolute inset-x-0 bottom-0 h-[46%] bg-gradient-to-b from-orange-400 to-red-700" />
+      <div className="cloud c1" /><div className="cloud c2" />
+      <div className="arena-line" style={{ background: "#7f1d1d" }} />
+
+      {/* power slider */}
+      <div className="absolute left-8 top-1/2 z-30 -translate-y-1/2">
+        <button onClick={throwBall} disabled={busy}
+          className="power-slider group relative h-80 w-16 border-4 border-slate-950 bg-slate-100 shadow-[8px_8px_0_#0f172a] disabled:opacity-60"
+          aria-label="Throw pokeball at Charizard">
+          <span className="power-fill" />
+          <span className="power-tick" />
+          <span className="absolute -right-36 top-1/2 w-28 -translate-y-1/2 text-left text-sm font-black uppercase tracking-wider text-slate-950">
+            Click power
+          </span>
+        </button>
+      </div>
+
+      {/* charizard */}
+      <div className="absolute left-1/2 top-[12%] z-10 -translate-x-1/2">
+        <Charizard result={result} />
+      </div>
+
+      {/* wiggling pokeball on the ground */}
+      {(result === "wiggling" || result === "done") && (
+        <div className={`ground-pokeball ${result === "done" ? "caught-pop" : "wiggle"}`}>
+          <span />
+          {result === "done" && <div className="caught-stars">✨</div>}
+        </div>
+      )}
+
+      {/* projectile pokeball */}
+      {result !== "wiggling" && result !== "done" && (
+        <div className={`pokeball ${activeThrow === 1 ? "char-throw-1" : activeThrow === 2 ? "char-throw-2" : ""}`}>
+          <span />
+        </div>
+      )}
+
+      {/* hand */}
+      {result !== "wiggling" && result !== "done" && (
+        <div className="throw-hand">
+          <div className="sleeve" /><div className="palm" />
+          <div className="finger f1" /><div className="finger f2" />
+        </div>
+      )}
+
+      {/* caption */}
+      <div className="absolute inset-x-0 bottom-6 z-40 mx-auto max-w-3xl border-4 border-slate-950 bg-white p-5 text-center shadow-[8px_8px_0_#0f172a]">
+        <p className="text-lg font-black sm:text-2xl">{caption}</p>
+        <p className="mt-2 text-xs uppercase tracking-[0.3em] text-slate-500">Attempt {throws} / 2</p>
       </div>
     </main>
   );
 }
 
+/* ═══════════════ POKEDEX ═══════════════ */
+function Pokedex({ caught, onClose }: { caught: CaughtMon[]; onClose: () => void }) {
+  const [selected, setSelected] = useState<CaughtMon | null>(null);
+  const slots = Array.from({ length: 6 }, (_, i) => caught[i] ?? null);
+
+  return (
+    <div className="pokedex-overlay">
+      <div className="pokedex-card">
+        <div className="pokedex-header">
+          <div className="flex items-center gap-3">
+            <div className="pokedex-led" />
+            <div className="pokedex-led-mini r" />
+            <div className="pokedex-led-mini y" />
+            <div className="pokedex-led-mini g" />
+          </div>
+          <h2 className="font-mono text-2xl font-black text-white">POKÉDEX</h2>
+          <button onClick={onClose}
+            className="border-4 border-slate-950 bg-white px-3 py-1 font-mono text-sm font-black text-slate-950 shadow-[3px_3px_0_#0f172a] hover:bg-slate-100">
+            ✕ CLOSE
+          </button>
+        </div>
+
+        <div className="pokedex-screen">
+          {selected ? (
+            <div className="pokedex-detail">
+              <button onClick={() => setSelected(null)}
+                className="mb-4 self-start border-2 border-slate-950 bg-yellow-300 px-3 py-1 font-mono text-xs font-black text-slate-950 hover:bg-yellow-400">
+                ← BACK
+              </button>
+              <div className="detail-portrait" style={{ background: selected.color }}>
+                <span className="text-7xl">{selected.emoji}</span>
+              </div>
+              <h3 className="mt-4 font-mono text-3xl font-black text-slate-950">{selected.name}</h3>
+              <p className="font-mono text-sm font-bold uppercase tracking-widest text-slate-700">
+                Type: {selected.type}
+              </p>
+              <div className="mt-5 w-full space-y-3">
+                <StatBar label="ATK" value={selected.atk} color="#dc2626" />
+                <StatBar label="DEF" value={selected.def} color="#2563eb" />
+                <StatBar label="SPD" value={selected.spd} color="#16a34a" />
+              </div>
+              <p className="mt-5 text-center font-mono text-xs italic text-slate-600">
+                "Caught after a wild ride. Total noob moment for it." — Pokedex Notes
+              </p>
+            </div>
+          ) : (
+            <>
+              <p className="mb-3 text-center font-mono text-xs font-black uppercase tracking-widest text-slate-700">
+                Inventory · {caught.length}/6
+              </p>
+              <div className="pokedex-grid">
+                {slots.map((mon, i) => (
+                  <button key={i} onClick={() => mon && setSelected(mon)}
+                    disabled={!mon}
+                    className={`pokedex-slot ${mon ? "filled" : ""}`}
+                    aria-label={mon ? `View ${mon.name}` : `Empty slot ${i + 1}`}>
+                    {mon ? <span className="slot-ball">⚪</span> : <span className="slot-empty" />}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-4 text-center font-mono text-xs text-slate-600">
+                {caught.length > 0 ? "Click the pokeball to view details." : "No pokemon caught yet."}
+              </p>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StatBar({ label, value, color }: { label: string; value: number; color: string }) {
+  return (
+    <div>
+      <div className="flex items-center justify-between font-mono text-xs font-black text-slate-950">
+        <span>{label}</span>
+        <span>{value}</span>
+      </div>
+      <div className="mt-1 h-4 w-full border-2 border-slate-950 bg-slate-200">
+        <div className="h-full transition-all" style={{ width: `${value}%`, background: color }} />
+      </div>
+    </div>
+  );
+}
+
 /* ═══════════════ APP ═══════════════ */
+const CHARIZARD_MON: CaughtMon = {
+  id: "charizard",
+  name: "Charizard",
+  emoji: "🐉",
+  type: "Fire / Flying",
+  atk: 96,
+  def: 92,
+  spd: 94,
+  color: "linear-gradient(135deg, #fb923c, #dc2626)",
+};
+
 export default function App() {
   const [phase, setPhase] = useState<Phase>("world");
+  const [caught, setCaught] = useState<CaughtMon[]>([]);
+  const [showPokedex, setShowPokedex] = useState(false);
 
   const handlePikaDone = useCallback(() => setPhase("world2"), []);
-  const handleDiddyDone = useCallback(() => setPhase("ending"), []);
+  const handleDiddyDone = useCallback(() => setPhase("world3"), []);
+  const handleCharCaught = useCallback(() => {
+    setCaught((c) => (c.find((m) => m.id === CHARIZARD_MON.id) ? c : [...c, CHARIZARD_MON]));
+    setPhase("world-final");
+  }, []);
 
-  if (phase === "world") return <WorldScreen encounterNum={1} onEncounter={() => setPhase("catch-pika")} />;
-  if (phase === "catch-pika") return <CatchPikachu onDone={handlePikaDone} />;
-  if (phase === "world2") return <WorldScreen encounterNum={2} onEncounter={() => setPhase("catch-diddy")} />;
-  if (phase === "catch-diddy") return <CatchDiddy onDone={handleDiddyDone} />;
-  return <EndingScreen onRestart={() => setPhase("world")} />;
+  let scene;
+  if (phase === "world") scene = <WorldScreen encounterNum={1} onEncounter={() => setPhase("catch-pika")} />;
+  else if (phase === "catch-pika") scene = <CatchPikachu onDone={handlePikaDone} />;
+  else if (phase === "world2") scene = <WorldScreen encounterNum={2} onEncounter={() => setPhase("catch-diddy")} />;
+  else if (phase === "catch-diddy") scene = <CatchDiddy onDone={handleDiddyDone} />;
+  else if (phase === "world3") scene = <WorldScreen encounterNum={3} onEncounter={() => setPhase("catch-charizard")} />;
+  else if (phase === "catch-charizard") scene = <CatchCharizard onCaught={handleCharCaught} />;
+  else scene = (
+    <WorldScreen
+      encounterNum={4}
+      caughtPokemon={caught}
+      onOpenPokedex={() => setShowPokedex(true)}
+    />
+  );
+
+  return (
+    <>
+      {scene}
+      {showPokedex && <Pokedex caught={caught} onClose={() => setShowPokedex(false)} />}
+    </>
+  );
 }
